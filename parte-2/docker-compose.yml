@@ -1,0 +1,312 @@
+services:
+  ollama:
+    image: ollama/ollama:${DOCKER_OLLAMA_TAG-latest}
+    container_name: ${PROJECT_NAME}_ollama
+    pull_policy: always
+    tty: true
+    restart: unless-stopped
+    volumes:
+      - local-ollama:/root/.ollama
+    runtime: nvidia
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: 
+                - gpu
+
+  open-webui:
+    image: ghcr.io/open-webui/open-webui:${DOCKER_WEBUI_TAG-main}
+    container_name: ${PROJECT_NAME}_open-webui
+    depends_on:
+      - ollama
+    ports:
+      - ${OPEN_WEBUI_PORT-3000}:8080
+    environment:
+      - "OLLAMA_BASE_URL=http://ollama:11434"
+      - "WEBUI_SECRET_KEY=${WEBUI_SECRET_KEY}"
+    volumes:
+      - local-open-webui:/app/backend/data
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    restart: unless-stopped
+
+  runner_pytorch:
+    container_name: ${PROJECT_NAME}_runner_pytorch
+    image: nvcr.io/nvidia/pytorch:25.01-py3 
+    # build:
+    #   context: ./Apps/runner-1-pytorch
+    #   dockerfile: Dockerfile
+    command: bash
+    stdin_open: true
+    tty: true
+    ipc: host
+    environment:
+      - NVIDIA_VISIBLE_DEVICES=all
+      - NVIDIA_DRIVER_CAPABILITIES=all
+    volumes:
+      - ./Apps/runner-1-pytorch/workspace_pytorch:/workspace_pytorch:ro
+    runtime: nvidia
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities:
+                - gpu
+
+  runner_tensorflow:
+    container_name: ${PROJECT_NAME}_runner_tensorflow
+    # image: nvcr.io/nvidia/tensorflow:25.01-tf2-py3
+    build:
+      context: ./Apps/runner-2-tensorflow
+      dockerfile: Dockerfile
+      args:
+        - ENV_SIMIDAT=simidat
+    command: bash
+    # Comentar en windows
+    # user: "${UID}:${GID}" 
+    stdin_open: true
+    tty: true
+    ipc: host
+    environment:
+      - NVIDIA_VISIBLE_DEVICES=all
+      - NVIDIA_DRIVER_CAPABILITIES=all
+    volumes:
+      - ./Apps/runner-2-tensorflow/workspace_tensorflow:/workspace_tensorflow
+    runtime: nvidia
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities:
+                - gpu
+
+  runner_rapidsai:
+    container_name: ${PROJECT_NAME}_runner_rapidsai-notebook
+    image: nvcr.io/nvidia/rapidsai/notebooks:24.12-cuda12.5-py3.12
+    #build:
+    #  context: ./Apps/runner-3-rapidsai
+    #  dockerfile: Dockerfile
+    pull_policy: always
+    ports:
+      - 8888:8888
+    stdin_open: true
+    tty: true
+    # configuración de  RapidsAI
+    environment:
+      - NVIDIA_VISIBLE_DEVICES=all
+      - NVIDIA_DRIVER_CAPABILITIES=all
+      # - EXTRA_CONDA_PACKAGES=beautifulsoup4
+      # - CONDA_TIMEOUT=5
+      # - EXTRA_PIP_PACKAGES=tabulate
+      # - PIP_TIMEOUT=5
+    ipc: host
+    shm_size: 1gb
+    ulimits:
+      memlock: -1
+      stack: 67108864
+    volumes:
+      - ./Apps/runner-3-rapidsai/workspace_rapidsai:/workspace_rapidsai
+    runtime: nvidia
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: 
+                - gpu
+
+  # ======================================
+  # Servicios de soporte
+  # Parte 2 del taller 
+  # EXTRA: Traefik
+  # ======================================
+  
+  traefik:
+    container_name: "${PROJECT_NAME}_traefik"
+    image: traefik:v3.2
+    restart: on-failure:1
+    environment:
+      TZ: ${TIMEZONE}
+    ports:
+      # Traefik
+      # - "8080:8080"
+      # http(s)
+      - "80:80"
+      - "443:443"
+      # Minecraft
+      - "25565:25565/tcp"
+      # WireGuard
+      # - 51820:51820/udp
+      # - 51821:51821/tcp
+      # - target: 51820
+      #   published: 51820
+      #   protocol: udp
+      #   mode: host
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - ./Config/traefik-static.yml:/etc/traefik/traefik.yml:ro
+      - ./Config/traefik-dynamic.yml:/etc/traefik/dynamic.yml:ro
+      - ./Config/certs:/etc/certs:ro        
+    networks:
+      - proxy
+      - backend
+    labels:
+      - traefik.http.routers.${PROJECT_NAME}_traefik.tls=true
+      - traefik.http.routers.${PROJECT_NAME}_traefik.entrypoints=traefik
+      - traefik.http.routers.${PROJECT_NAME}_traefik.service=api@internal
+
+  dummy:
+    container_name: "${PROJECT_NAME}_dummy"
+    image: traefik/whoami
+    networks:
+      - backend
+
+  traefik_sablier:
+    container_name: "${PROJECT_NAME}_traefik_sablier"
+    image: acouvreur/sablier:1.8.0-beta.8
+    networks:
+      - proxy
+      - backend
+    depends_on:
+      - traefik
+    command:
+      - start
+      - --provider.name=docker
+      - --logging.level=trace
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+
+  traefik_waf:
+    container_name: "${PROJECT_NAME}_traefik_waf"
+    image: owasp/modsecurity-crs:4.9.0-apache-202412120712
+    depends_on:
+      - dummy
+    environment:
+      TZ: ${TIMEZONE}
+      PARANOIA: 1
+      ANOMALY_INBOUND: 15
+      ANOMALY_OUTBOUND: 5
+      BACKEND: "http://dummy"
+      ERRORLOG: "/var/log/error.log"
+      ACCESSLOG: "/var/log/access.log"
+    networks:
+      - backend
+      # - proxy
+    volumes:
+      # - ./logs/modsecurity/modsec_audit.log:/var/log/modsec_audit.log
+      # - ./logs/modsecurity/modsec_error.log:/var/log/modsec_error.log
+      - ./Config/ModSecurity/RULES.conf:/etc/modsecurity.d/owasp-crs/rules/RULES.conf
+
+  traefik_github_oauth_server:
+    container_name: "${PROJECT_NAME}_traefik_github_oauth_server"
+    image: luizfonseca/traefik-github-oauth-server
+    depends_on:
+      - traefik
+    environment:
+      GITHUB_OAUTH_CLIENT_ID: ${GITHUB_OAUTH_CLIENT_ID}
+      GITHUB_OAUTH_CLIENT_SECRET: ${GITHUB_OAUTH_CLIENT_SECRET}
+      API_BASE_URL: "https://traefik-github-oauth.nonodev96.dev"
+      DEBUG_MODE: true
+      LOG_LEVEL: "debug"
+    networks:
+      - proxy      
+    labels:
+      - traefik.enable=true
+
+  traefik_uptime_kuma:
+    container_name: ${PROJECT_NAME}_uptime_kuma
+    image: louislam/uptime-kuma:latest
+    depends_on: 
+      - traefik
+    networks:
+      - proxy
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./DataStorage/uptime-kuma/data:/app/data
+    labels:
+      - traefik.enable=true
+
+  traefik_whoami:
+    image: traefik/whoami
+    container_name: "${PROJECT_NAME}_traefik_whoami"
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - backend
+      - proxy
+    labels:
+      - traefik.enable=true
+      - sablier.enable=true
+      - sablier.group=whoami
+
+  traefik_photoprism:
+    container_name: "${PROJECT_NAME}_traefik_photoprism"
+    image: photoprism/photoprism:latest
+    environment:
+      PHOTOPRISM_SITE_URL: "https://photoprism.nonodev96.dev/"
+      PHOTOPRISM_DISABLE_TLS: "false"
+      PHOTOPRISM_ADMIN_USERNAME: ${PHOTOPRISM_ADMIN_USERNAME}
+      PHOTOPRISM_ADMIN_PASSWORD: ${PHOTOPRISM_ADMIN_PASSWORD}
+    depends_on:
+      - traefik
+    networks:
+      - backend
+      - proxy
+    volumes:
+      - ./DataStorage/photoprism/originals:/photoprism/originals
+      - ./DataStorage/photoprism/storage:/photoprism/storage
+    labels:
+      - traefik.enable=true
+
+  traefik_minecraft:
+    container_name: "${PROJECT_NAME}_traefik_minecraft"
+    image: itzg/minecraft-server:latest
+    tty: true
+    stdin_open: true
+    # ports:
+    #   - "25565:25565"
+    environment:
+      TZ: ${TIMEZONE}
+      EULA: TRUE
+      DEBUG: TRUE
+      SERVER_NAME: "TALLER GDG"
+      OPS: nonodev96
+      WHITELIST: nonodev96
+      ENABLE_WHITELIST: TRUE
+      ENFORCE_WHITELIST: TRUE
+      OVERRIDE_WHITELIST: true
+    depends_on:
+      - traefik
+    networks:
+      - proxy
+    volumes:
+      - ./DataStorage/minecraft-server:/data
+    labels:
+      - traefik.enable=true
+
+networks:
+  proxy:
+    # Esto significa que ha sido creada fuera del docker compose
+    external: false
+    # Para uso externo
+    internal: false
+
+  backend:
+    # Esto significa que ha sido creada fuera del docker compose
+    external: false
+    # Para uso interno
+    internal: true
+
+volumes:
+  local-ollama:
+    external: false
+  local-open-webui:
+    external: false
