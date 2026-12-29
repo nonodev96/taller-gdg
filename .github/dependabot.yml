@@ -1,0 +1,22 @@
+# Actualizaciones de las imágenes de Docker del taller, una vez al mes y agrupadas. Las
+# diapositivas citan algunas versiones: si cambian aquí, cámbialas también allí.
+version: 2
+updates:
+  - package-ecosystem: docker
+    directories: ['/parte-1/**', '/parte-2/**']
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      imagenes:
+        patterns: ['*']
+  - package-ecosystem: docker-compose
+    directories: ['/parte-1', '/parte-2']
+    schedule:
+      interval: monthly
+    cooldown:
+      default-days: 7
+    groups:
+      servicios:
+        patterns: ['*']
