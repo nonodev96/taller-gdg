@@ -8,7 +8,7 @@ ARG ENV_SIMIDAT=simidat_default
 # tfx es la versión de TensorFlow. Por ejemplo: tf1 o tf2.
 # py3 es la versión de python 3
 # igpu indica que es la gráfica integrada
-FROM nvcr.io/nvidia/tensorflow:25.01-tf2-py3
+FROM nvcr.io/nvidia/tensorflow:25.02-tf2-py3
 
 
 WORKDIR /workspace_tensorflow
