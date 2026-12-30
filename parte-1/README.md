@@ -348,13 +348,13 @@ sudo systemctl restart docker
 Ejemplo básico
 
 ```bash
-docker run --gpus all --rm -ti nvcr.io/nvidia/pytorch:25.01-py3
+docker run --gpus all --rm -ti nvcr.io/nvidia/pytorch:26.12-py3
 # Configuración de las Gráficas
 docker run --gpus 2 ...
 docker run --gpus "device=1,2" ...
 docker run --gpus "device=UUID-ABCDEF,1" ...
 
-docker run --gpus all --ipc=host --ulimit memlock=-1 --ulimit stack=67108864 --rm -ti nvcr.io/nvidia/pytorch:25.01-py3
+docker run --gpus all --ipc=host --ulimit memlock=-1 --ulimit stack=67108864 --rm -ti nvcr.io/nvidia/pytorch:26.12-py3
 ```
 
 ---
@@ -362,7 +362,7 @@ docker run --gpus all --ipc=host --ulimit memlock=-1 --ulimit stack=67108864 --r
 ## Errores comunes
 
 ```bash
-docker run --gpus all -it --rm nvcr.io/nvidia/pytorch:25.01-py3
+docker run --gpus all -it --rm nvcr.io/nvidia/pytorch:26.12-py3
 > docker: Error response from daemon: could not select device driver "" with capabilities: [[gpu]].
 ```
 
@@ -407,8 +407,8 @@ docker compose up [servicio] -d # `-d` para segundo plano
 ## Descargar imágenes
 
 ```bash
-docker pull nvcr.io/nvidia/pytorch:25.01-py3      # 6 minutos aproximadamente
-docker pull nvcr.io/nvidia/tensorflow:25.01-tf2-py3
+docker pull nvcr.io/nvidia/pytorch:26.12-py3      # 6 minutos aproximadamente
+docker pull nvcr.io/nvidia/tensorflow:25.02-tf2-py3
 docker pull nvcr.io/nvidia/rapidsai/notebooks:24.12-cuda12.5-py3.12
 
 docker pull ollama/ollama
@@ -428,7 +428,7 @@ docker pull nvidia/cuda:11.8.0-base-ubuntu22.04
 services:
   runner_pytorch:
     container_name: ${PROJECT_NAME}_runner_pytorch
-    image: nvcr.io/nvidia/pytorch:25.01-py3
+    image: nvcr.io/nvidia/pytorch:26.12-py3
     # build:
     #   context: ./Apps/runner-pytorch
     #   dockerfile: Dockerfile
@@ -467,7 +467,7 @@ services:
 services:
   runner_tensorflow:
     container_name: ${PROJECT_NAME}_runner_tensorflow
-    # image: nvcr.io/nvidia/tensorflow:25.01-tf2-py3
+    # image: nvcr.io/nvidia/tensorflow:25.02-tf2-py3
     build:
       context: ./Apps/runner-tensorflow
       dockerfile: Dockerfile
